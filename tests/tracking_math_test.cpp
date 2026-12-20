@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Verifies the IMU-to-camera axis mapping and sensitivity decomposition without
-// requiring glasses. Build with: cmake --build NebulaWindows/build --target tracking_math_test
+// requiring glasses. Build with: cmake --build build --target tracking_math_test
 #include "math.h"
 #include "tracker.h"
 
