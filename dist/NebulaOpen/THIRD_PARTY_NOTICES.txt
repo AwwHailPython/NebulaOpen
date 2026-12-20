@@ -1,0 +1,23 @@
+Nebula Open for Windows v0.1.7 - Third-party notices
+
+This application is licensed under GPL-3.0-or-later. See LICENSE.
+
+AirAPI_Windows.dll
+  Source project: https://github.com/MSmithDev/AirAPI_Windows
+  Distributed with PhoenixHeadTracker (https://github.com/iVideoGameBoss/PhoenixHeadTracker)
+  License: MIT (see licenses/AirAPI-LICENSE.md)
+
+hidapi.dll
+  Project: https://github.com/libusb/hidapi
+  License: GPL-3.0-or-later or BSD-3-Clause (see licenses/hidapi-LICENSE-*.txt)
+
+Dear ImGui v1.91.9b
+  Project: https://github.com/ocornut/imgui
+  License: MIT (see licenses/ImGui-LICENSE.txt)
+
+Microsoft Visual C++ runtime DLLs (msvcp140.dll, vcruntime140.dll, vcruntime140_1.dll)
+  Required by AirAPI_Windows.dll. These are redistributable Microsoft components
+  governed by Microsoft's license terms.
+
+XREAL, Nreal, Nebula and related names are trademarks of their respective owners.
+Nebula Open is an independent, unofficial open-source project and is not affiliated with XREAL.

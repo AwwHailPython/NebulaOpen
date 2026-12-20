@@ -1,0 +1,6 @@
+build*/
+*.bmp
+*.user
+*.suo
+settings.ini
+settings.ini.tmp
