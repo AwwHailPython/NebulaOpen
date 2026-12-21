@@ -674,11 +674,16 @@ void App::updateSourceSelection() {
     std::array<bool, 3> autoNeeded = {false, false, false};
     std::array<bool, 3> used = {false, false, false};
     std::array<int, 3> resolved = {-1, -1, -1};
+    std::array<bool, 3> explicitBlack = {false, false, false};
 
     if (!forceTestPatterns_) {
         for (int i = 0; i < count; ++i) {
             const std::wstring& key = settings_.sourceKeys[(size_t)i];
             if (key == L"__pattern__") continue;
+            if (key == L"__black__") {
+                explicitBlack[(size_t)i] = true;
+                continue;
+            }
             if (!key.empty()) {
                 const MonitorInfo* m = monitorByKey(key);
                 if (m && m->index != targetIndex_) {
@@ -725,7 +730,9 @@ void App::updateSourceSelection() {
     for (int i = 0; i < 3; ++i) {
         specs[(size_t)i].kind = ScreenSourceSpec::Kind::TestPattern;
         effectiveSourceMonitor_[(size_t)i] = -1;
-        if (i < count && resolved[(size_t)i] >= 0 && resolved[(size_t)i] < (int)monitors_.size()) {
+        if (i < count && explicitBlack[(size_t)i]) {
+            specs[(size_t)i].kind = ScreenSourceSpec::Kind::Black;
+        } else if (i < count && resolved[(size_t)i] >= 0 && resolved[(size_t)i] < (int)monitors_.size()) {
             specs[(size_t)i].kind = ScreenSourceSpec::Kind::Monitor;
             specs[(size_t)i].monitor = monitors_[(size_t)resolved[(size_t)i]];
             effectiveSourceMonitor_[(size_t)i] = resolved[(size_t)i];
@@ -1998,6 +2005,8 @@ void App::drawSidebar(Layout& layout) {
                 }
                 labels.push_back(tr("测试图案", "Test pattern"));
                 keys.emplace_back(L"__pattern__");
+                labels.push_back(tr("全黑", "Black"));
+                keys.emplace_back(L"__black__");
                 int selected = 0;
                 for (size_t k = 0; k < keys.size(); ++k) {
                     if (keys[k] == settings_.sourceKeys[(size_t)i]) { selected = (int)k; break; }
@@ -2097,12 +2106,19 @@ void App::drawPreviewPanel(Layout& layout, ImDrawList* dl) {
         : tr("右键拖动模拟头部 · Shift+右键横滚 · 双击归中", "Right-drag to simulate head motion · Shift+right-drag rolls · double-click recenters");
     pill(hint, ImVec2(i0.x + 12.0f * s, i1.y - 38.0f * s), 0, false);
 
-    // Live/test source summary.
+    // Live/test/black source summary.
     int liveScreens = 0;
+    int blackScreens = 0;
     const int count = settings_.aspectMode == 0 ? std::max(1, std::min(3, settings_.screenCount)) : 1;
-    for (int i = 0; i < count; ++i) if (!renderer_.screenUsingPattern(i)) ++liveScreens;
+    for (int i = 0; i < count; ++i) {
+        if (renderer_.screenUsingBlack(i)) ++blackScreens;
+        else if (!renderer_.screenUsingPattern(i)) ++liveScreens;
+    }
     std::string sourceSummary = std::to_string(liveScreens) + " " + tr("路实时", "live") + " · " +
-                                std::to_string(count - liveScreens) + " " + tr("路测试", "test");
+                                std::to_string(count - liveScreens - blackScreens) + " " + tr("路测试", "test");
+    if (blackScreens > 0) {
+        sourceSummary += " · " + std::to_string(blackScreens) + " " + tr("路全黑", "black");
+    }
     pill(sourceSummary, ImVec2(i1.x - 12.0f * s, i1.y - 38.0f * s), 0, true);
 
     // Toast.
@@ -2124,7 +2140,7 @@ void App::drawPreviewPanel(Layout& layout, ImDrawList* dl) {
     ImVec2 wp = ImGui::GetWindowPos();
     dl->AddText(font, 10.5f * s, ImVec2(wp.x + layout.margin, wp.y + layout.height - 20.0f * s), kColFaint,
                 tr("基于 PhoenixHeadTracker 的 AirAPI 数据接口 · GPL-3.0", "Built on the PhoenixHeadTracker AirAPI interface · GPL-3.0"));
-    const char* ver = "v0.1.7";
+    const char* ver = "v0.1.8";
     const ImVec2 vs = font->CalcTextSizeA(10.5f * s, FLT_MAX, 0.0f, ver);
     dl->AddText(font, 10.5f * s, ImVec2(wp.x + layout.width - layout.margin - vs.x, wp.y + layout.height - 20.0f * s),
                 kColFaint, ver);

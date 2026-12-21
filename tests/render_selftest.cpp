@@ -91,6 +91,20 @@ int main(int argc, char** argv) {
     if (!renderer.renderPreview(1600, 900, Quat::identity(), s)) return 9;
     if (!save(renderer, outDir + L"\\ultrawide-32x9.bmp")) return 10;
 
+    // Solid black input source on one of three curved screens.
+    s.screenCount = 3;
+    s.aspectMode = 0;
+    s.curvatureDeg = 20.0f;
+    s.distanceM = 2.5f;
+    s.size = 1.0f;
+    s.gapM = 0.1f;
+    std::vector<ScreenSourceSpec> blackSpecs(3);
+    for (auto& spec : blackSpecs) spec.kind = ScreenSourceSpec::Kind::TestPattern;
+    blackSpecs[1].kind = ScreenSourceSpec::Kind::Black;
+    renderer.setSources(blackSpecs);
+    if (!renderer.renderPreview(1600, 900, Quat::identity(), s)) return 13;
+    if (!save(renderer, outDir + L"\\3screens-black.bmp")) return 14;
+
     // Optional live mirror test: capture the primary display through the same
     // GDI path used by the application.
     if (argc > 1 && std::string(argv[1]) == "--live") {

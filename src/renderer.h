@@ -17,7 +17,7 @@
 namespace nebula {
 
 struct ScreenSourceSpec {
-    enum class Kind { None, Monitor, TestPattern };
+    enum class Kind { None, Monitor, TestPattern, Black };
     Kind kind = Kind::None;
     MonitorInfo monitor;
 };
@@ -67,6 +67,7 @@ public:
     int previewHeight() const { return previewHeight_; }
 
     bool screenUsingPattern(int index) const;
+    bool screenUsingBlack(int index) const;
     std::wstring screenError(int index) const;
     std::wstring lastError() const { return lastError_; }
 
@@ -84,6 +85,7 @@ private:
     bool createShaders(std::wstring* error);
     bool createStates(std::wstring* error);
     bool createGrid();
+    bool createBlackTexture();
     bool ensureGeometry(const Settings& settings);
     bool ensurePreview(int width, int height);
     bool ensurePatterns(AspectMode aspect);
@@ -122,6 +124,7 @@ private:
     Microsoft::WRL::ComPtr<ID3D11RasterizerState> rasterizer_;
     Microsoft::WRL::ComPtr<ID3D11Buffer> gridVb_;
     UINT gridVertexCount_ = 0;
+    StaticTexture blackTexture_;
 
     Microsoft::WRL::ComPtr<ID3D11Texture2D> previewTexture_;
     Microsoft::WRL::ComPtr<ID3D11RenderTargetView> previewRtv_;

@@ -1,4 +1,4 @@
-Nebula Open for Windows v0.1.7 - Third-party notices
+Nebula Open for Windows v0.1.8 - Third-party notices
 
 This application is licensed under GPL-3.0-or-later. See LICENSE.
 

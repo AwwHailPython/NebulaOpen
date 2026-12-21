@@ -148,6 +148,11 @@ bool Renderer::init(HWND mainHwnd, std::wstring* error) {
         shutdown();
         return false;
     }
+    if (!createBlackTexture()) {
+        if (error) *error = lastError_;
+        shutdown();
+        return false;
+    }
     if (!createGrid()) {
         if (error) *error = lastError_;
         shutdown();
@@ -209,6 +214,7 @@ void Renderer::shutdown() {
     mainSwapChain_.Reset();
     gridVb_.Reset();
     gridVertexCount_ = 0;
+    blackTexture_ = {};
     constantBuffer_.Reset();
     sampler_.Reset();
     rasterizer_.Reset();
@@ -361,6 +367,42 @@ bool Renderer::createStates(std::wstring* error) {
         *error = L"CreateRasterizerState failed: " + hresultText(hr);
         return false;
     }
+    return true;
+}
+
+bool Renderer::createBlackTexture() {
+    blackTexture_ = {};
+    const UINT32 black = 0;
+    D3D11_TEXTURE2D_DESC td{};
+    td.Width = 1;
+    td.Height = 1;
+    td.MipLevels = 1;
+    td.ArraySize = 1;
+    td.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    td.SampleDesc.Count = 1;
+    td.Usage = D3D11_USAGE_IMMUTABLE;
+    td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    D3D11_SUBRESOURCE_DATA init{};
+    init.pSysMem = &black;
+    init.SysMemPitch = sizeof(UINT32);
+    init.SysMemSlicePitch = sizeof(UINT32);
+    HRESULT hr = device_->CreateTexture2D(&td, &init, &blackTexture_.texture);
+    if (FAILED(hr)) {
+        lastError_ = L"Could not create the black screen texture: " + hresultText(hr);
+        return false;
+    }
+    D3D11_SHADER_RESOURCE_VIEW_DESC sd{};
+    sd.Format = td.Format;
+    sd.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+    sd.Texture2D.MipLevels = 1;
+    hr = device_->CreateShaderResourceView(blackTexture_.texture.Get(), &sd, &blackTexture_.srv);
+    if (FAILED(hr)) {
+        lastError_ = L"Could not create the black screen view: " + hresultText(hr);
+        blackTexture_ = {};
+        return false;
+    }
+    blackTexture_.width = 1;
+    blackTexture_.height = 1;
     return true;
 }
 
@@ -547,6 +589,8 @@ void Renderer::setSources(const std::vector<ScreenSourceSpec>& specs) {
                 slots_[i].error = cap->error();
                 slots_[i].usingPattern = true;
             }
+        } else if (slots_[i].spec.kind == ScreenSourceSpec::Kind::Black) {
+            slots_[i].usingPattern = false;
         } else {
             slots_[i].usingPattern = true;
         }
@@ -616,7 +660,7 @@ bool Renderer::ensureGeometry(const Settings& settings) {
     int sourceAspectKey[3] = {-1, -1, -1};
     for (int i = 0; i < 3; ++i) {
         int tw = 0, th = 0;
-        if (i < count) {
+        if (i < count && slots_[i].spec.kind != ScreenSourceSpec::Kind::Black) {
             if (!slots_[i].usingPattern && slots_[i].capture) {
                 tw = slots_[i].capture->width();
                 th = slots_[i].capture->height();
@@ -643,23 +687,66 @@ bool Renderer::ensureGeometry(const Settings& settings) {
     const float w = h * a;
     const float theta = degToRad(curvature);
     const bool curved = theta > 0.001f;
-    const float radius = curved ? (w * 0.5f) / std::sin(theta * 0.5f) : 0.0f;
+    float radius = 0.0f;
+    float panelTheta = theta;
+    float gapAngle = 0.0f;
+    if (curved) {
+        if (count == 1) {
+            radius = (w * 0.5f) / std::sin(theta * 0.5f);
+        } else {
+            // For multiple screens, curvature is the total arc angle of the
+            // whole group. Solve for the shared radius that fits every screen
+            // width and gap; each screen then occupies only its portion of the
+            // single common arc instead of bending around its own center.
+            auto totalArcAtRadius = [&](float r) {
+                const float panel = 2.0f * std::asin(std::max(0.0f, std::min(1.0f, w / (2.0f * r))));
+                const float gapA = 2.0f * std::asin(std::max(0.0f, std::min(1.0f, gap / (2.0f * r))));
+                return (float)count * panel + (float)(count - 1) * gapA;
+            };
+            float lo = w * 0.5f;
+            float hi = std::max(distance, lo + 1.0f);
+            for (int guard = 0; guard < 64 && totalArcAtRadius(hi) > theta; ++guard) hi *= 2.0f;
+            for (int iter = 0; iter < 64; ++iter) {
+                const float mid = (lo + hi) * 0.5f;
+                if (totalArcAtRadius(mid) > theta) lo = mid;
+                else hi = mid;
+            }
+            radius = (lo + hi) * 0.5f;
+            panelTheta = 2.0f * std::asin(std::max(0.0f, std::min(1.0f, w / (2.0f * radius))));
+            gapAngle = 2.0f * std::asin(std::max(0.0f, std::min(1.0f, gap / (2.0f * radius))));
+        }
+    }
+    // Curved layouts use one shared curvature center on the central viewing
+    // axis. All screens are segments of that same arc, placed by their arc
+    // width and the configured gap; no screen has its own curvature center.
+    const float arcCenterZ = -distance + radius;
 
     for (int i = 0; i < count; ++i) {
-        const float centerX = ((float)i - (float)(count - 1) * 0.5f) * (w + gap);
-        // Side screens face inward toward the viewer. With the local +Z normal,
-        // a negative Y rotation at +X (and positive at -X) makes their normals
-        // point at the head, so the three screens wrap around the viewer instead
-        // of forming a circle whose centre is behind them.
-        const float yaw = count > 1 ? -std::atan2(centerX, distance) : 0.0f;
+        const float slotOffset = (float)i - (float)(count - 1) * 0.5f;
+        float centerX = 0.0f;
+        float centerZ = -distance;
+        float yaw = 0.0f;
+        if (curved) {
+            const float beta = slotOffset * (panelTheta + gapAngle);
+            centerX = radius * std::sin(beta);
+            centerZ = arcCenterZ - radius * std::cos(beta);
+            yaw = -beta;
+        } else {
+            centerX = slotOffset * (w + gap);
+            // Flat layouts fan the side screens toward the viewer. With the
+            // local +Z normal, this keeps them facing a shared head position.
+            yaw = count > 1 ? -std::atan2(centerX, distance) : 0.0f;
+        }
 
         int texW = 0, texH = 0;
-        if (!slots_[i].usingPattern && slots_[i].capture) {
-            texW = slots_[i].capture->width();
-            texH = slots_[i].capture->height();
-        } else {
-            texW = slots_[i].pattern.width;
-            texH = slots_[i].pattern.height;
+        if (slots_[i].spec.kind != ScreenSourceSpec::Kind::Black) {
+            if (!slots_[i].usingPattern && slots_[i].capture) {
+                texW = slots_[i].capture->width();
+                texH = slots_[i].capture->height();
+            } else {
+                texW = slots_[i].pattern.width;
+                texH = slots_[i].pattern.height;
+            }
         }
         const float contentAspect = (texW > 0 && texH > 0) ? (float)texW / (float)texH : a;
         const float scaleU = std::min(1.0f, contentAspect / a);
@@ -675,7 +762,7 @@ bool Renderer::ensureGeometry(const Settings& settings) {
             const float s = uParam - 0.5f;
             float xLocal, zLocal;
             if (curved) {
-                const float phi = s * theta;
+                const float phi = s * panelTheta;
                 xLocal = radius * std::sin(phi);
                 zLocal = radius * (1.0f - std::cos(phi));
             } else {
@@ -689,7 +776,7 @@ bool Renderer::ensureGeometry(const Settings& settings) {
                 const float xRot = xLocal * cy + zLocal * sy;
                 const float zRot = -xLocal * sy + zLocal * cy;
                 const float v = 0.5f + (t - 0.5f) * scaleV;
-                verts.push_back({centerX + xRot, y, -distance + zRot,
+                verts.push_back({centerX + xRot, y, centerZ + zRot,
                                  0.5f + s * scaleU, v});
             }
         }
@@ -767,8 +854,13 @@ void Renderer::drawScreens(const Mat4& viewProj, int screenCount) {
     for (int i = 0; i < screenCount; ++i) {
         if (!screensGpu_[i].vb || !screensGpu_[i].ib) continue;
         ID3D11ShaderResourceView* srv = nullptr;
-        if (!slots_[i].usingPattern && slots_[i].capture) srv = slots_[i].capture->srv();
-        else srv = slots_[i].pattern.srv.Get();
+        if (slots_[i].spec.kind == ScreenSourceSpec::Kind::Black) {
+            srv = blackTexture_.srv.Get();
+        } else if (!slots_[i].usingPattern && slots_[i].capture) {
+            srv = slots_[i].capture->srv();
+        } else {
+            srv = slots_[i].pattern.srv.Get();
+        }
         if (!srv) continue;
         UINT stride = sizeof(ScreenVertex);
         UINT offset = 0;
@@ -986,6 +1078,10 @@ bool Renderer::saveTextureBmp(ID3D11Texture2D* source, const std::wstring& path,
 bool Renderer::screenUsingPattern(int index) const {
     if (index < 0 || index >= 3) return true;
     return slots_[index].usingPattern;
+}
+bool Renderer::screenUsingBlack(int index) const {
+    if (index < 0 || index >= 3) return false;
+    return slots_[index].spec.kind == ScreenSourceSpec::Kind::Black;
 }
 std::wstring Renderer::screenError(int index) const {
     if (index < 0 || index >= 3) return {};

@@ -77,7 +77,7 @@ int main() {
     src.outputRefreshHz = 90;
     src.glassesFovDiagonalDeg = 52.0f;
     src.targetKey = L"\\\\.\\DISPLAY5|Air 2 Ultra";
-    src.sourceKeys = {L"\\\\.\\DISPLAY48|VDD by MTT", L"\\\\.\\DISPLAY49|VDD by MTT", L"__pattern__"};
+    src.sourceKeys = {L"\\\\.\\DISPLAY48|VDD by MTT", L"__black__", L"__pattern__"};
 
     const bool saved = saveSettings(src);
     check(saved, "saveSettings succeeded");
